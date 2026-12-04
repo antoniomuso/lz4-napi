@@ -52,7 +52,7 @@
     "format:source": "prettier --config ./package.json --write .",
     "lint": "eslint .",
     "prepublishOnly": "napi prepublish -t npm && esbuild --minify --outfile=index.js --allow-overwrite index.js",
-    "test": "ava",
+    "test": "node --test --test-timeout=120000",
     "version": "napi version && conventional-changelog -p angular -i CHANGELOG.md -s && git add CHANGELOG.md"
   },
   "devDependencies": {
@@ -64,7 +64,6 @@
     "@types/node": "^24.13.3",
     "@typescript-eslint/eslint-plugin": "^8.63.0",
     "@typescript-eslint/parser": "^8.63.0",
-    "ava": "^7.0.0",
     "benny": "^3.7.1",
     "conventional-changelog-cli": "^5.0.0",
     "esbuild": "^0.28.1",
@@ -84,17 +83,6 @@
     "*.@(yml|yaml)": ["prettier --parser yaml --write"],
     "*.md": ["prettier --parser markdown --write"],
     "*.json": ["prettier --parser json --write"]
-  },
-  "ava": {
-    "extensions": {
-      "ts": "module"
-    },
-    "nodeArguments": ["--import", "@oxc-node/core/register"],
-    "timeout": "2m",
-    "workerThreads": false,
-    "environmentVariables": {
-      "TS_NODE_PROJECT": "./tsconfig.json"
-    }
   },
   "prettier": {
     "printWidth": 120,
