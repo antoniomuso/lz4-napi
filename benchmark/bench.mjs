@@ -17,7 +17,7 @@ import {
 import b from 'benny'
 import snappy from 'snappy'
 
-import { compress, uncompress, compressSync } from '../index'
+import { compress, uncompress, compressSync } from '../index.js'
 
 const gzipAsync = promisify(gzip)
 const brotliCompressAsync = promisify(brotliCompress)

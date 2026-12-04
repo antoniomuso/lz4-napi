@@ -42,7 +42,7 @@
   },
   "scripts": {
     "artifacts": "napi artifacts --output-dir artifacts --npm-dir ./npm",
-    "bench": "node --import @oxc-node/core/register benchmark/bench.ts",
+    "bench": "node benchmark/bench.mjs",
     "build": "napi build --platform --release",
     "build:release": "napi build --platform --release",
     "build:debug": "napi build --platform",
@@ -58,7 +58,6 @@
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@napi-rs/cli": "^3.7.2",
-    "@oxc-node/core": "^0.1.0",
     "@swc/core": "^1.15.43",
     "@taplo/cli": "^0.7.0",
     "@types/node": "^24.13.3",
