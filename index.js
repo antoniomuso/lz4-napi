@@ -9,17 +9,32 @@ class FrameTransform extends Transform {
   #resume
 
   constructor(compress, options) {
-    super()
-    this.#codec = new bindings.FrameStream(compress, options)
+    const codecOptions =
+      compress && options != null
+        ? { contentChecksum: options.contentChecksum, blockChecksums: options.blockChecksums }
+        : undefined
+    const codec = new bindings.FrameStream(compress, codecOptions)
+    try {
+      super(options)
+    } catch (err) {
+      codec.close()
+      throw err
+    }
+    if (this.destroyed) {
+      codec.close()
+    } else {
+      this.#codec = codec
+    }
   }
 
   _transform(chunk, encoding, callback) {
-    this.#process(chunk).then(() => callback(), callback)
+    const input = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk
+    this.#process(input).then(() => callback(), callback)
   }
 
   async #process(chunk) {
     let offset = 0
-    while (offset < chunk.length && !this.destroyed) {
+    while (offset < chunk.length && !this.destroyed && this.#codec) {
       const { consumed, output } = await this.#codec.update(chunk.subarray(offset))
       if (this.destroyed) return
       offset += consumed
@@ -42,10 +57,22 @@ class FrameTransform extends Transform {
   }
 
   _flush(callback) {
-    this.#codec.update().then(({ output }) => callback(null, output), callback)
+    if (!this.#codec || this.destroyed) {
+      callback()
+      return
+    }
+    this.#codec.update().then(
+      ({ output }) => {
+        if (!this.destroyed) callback(null, output.length ? output : undefined)
+      },
+      (err) => {
+        if (!this.destroyed) callback(err)
+      },
+    )
   }
 
   _destroy(error, callback) {
+    this.#codec?.close()
     this.#codec = undefined
     this.#resume?.()
     this.#resume = undefined
@@ -62,4 +89,4 @@ exports.compressFrameSync = bindings.compressFrameSync
 exports.decompressFrame = bindings.decompressFrame
 exports.decompressFrameSync = bindings.decompressFrameSync
 exports.createCompressStream = (options) => new FrameTransform(true, options)
-exports.createDecompressStream = () => new FrameTransform(false)
+exports.createDecompressStream = (options) => new FrameTransform(false, options)

@@ -36,6 +36,9 @@
     - [`uncompressSync`](#uncompresssync)
     - [`compressFrameSync`](#compressframesync)
     - [`decompressFrameSync`](#decompressframesync)
+  - [Streaming API](#streaming-api)
+    - [`createCompressStream`](#createcompressstream)
+    - [`createDecompressStream`](#createdecompressstream)
 - [Performance](#performance)
   - [Hardware](#hardware)
   - [Benchmark](#benchmark)
@@ -104,9 +107,9 @@ await pipeline(
 await pipeline(createReadStream('input.json.lz4'), createDecompressStream(), createWriteStream('output.json'))
 ```
 
-`createCompressStream(options?)` writes a single standard LZ4 frame. It emits complete 64 KiB blocks as it goes and flushes the final partial block when the input ends. It accepts the same `blockChecksums` and `contentChecksum` options as `compressFrame`.
+`createCompressStream(options?)` writes a single standard LZ4 frame. It emits complete 64 KiB blocks as it goes and flushes the final partial block when the input ends. It accepts the same `blockChecksums` and `contentChecksum` options as `compressFrame`, as well as Node.js `TransformOptions` (such as `highWaterMark` and `signal`).
 
-`createDecompressStream()` accepts one or more consecutive standard LZ4 frames, including linked blocks. It emits each decoded block as soon as it is complete. A missing end marker or a failed checksum rejects the pipeline. Content checksums are verified at the end of each frame, so wait for the pipeline to finish before relying on its output.
+`createDecompressStream(options?)` accepts zero or more consecutive standard LZ4 frames, including linked blocks, and accepts Node.js `TransformOptions`. It emits each decoded block as soon as it is complete. A missing end marker or a failed checksum rejects the pipeline. Content checksums are verified at the end of each frame, so wait for the pipeline to finish before relying on its output.
 
 Both transforms run codec work on the libuv thread pool and respect backpressure. The decoder accepts blocks up to 4 MiB. Legacy frames, skippable frames and external dictionaries are unsupported. For size-prefixed blocks produced by `compress`, use `uncompress`.
 
@@ -177,6 +180,25 @@ declare function compressFrameSync(
 
 ```ts
 declare function decompressFrameSync(data: Buffer | string | ArrayBuffer | Uint8Array): Buffer
+```
+
+### Streaming API
+
+#### `createCompressStream`
+
+```ts
+declare function createCompressStream(
+  options?: TransformOptions & {
+    contentChecksum?: boolean
+    blockChecksums?: boolean
+  },
+): Transform
+```
+
+#### `createDecompressStream`
+
+```ts
+declare function createDecompressStream(options?: TransformOptions): Transform
 ```
 
 ## Performance

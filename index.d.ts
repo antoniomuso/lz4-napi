@@ -1,4 +1,4 @@
-import type { Transform } from 'node:stream'
+import type { Transform, TransformOptions } from 'node:stream'
 
 import type { FrameCompressOptions } from './bindings'
 
@@ -14,8 +14,10 @@ export {
   type FrameCompressOptions,
 } from './bindings'
 
-/** Encode a single LZ4 frame in 64 KiB blocks. */
-export declare function createCompressStream(options?: FrameCompressOptions): Transform
+export interface CompressStreamOptions extends TransformOptions, FrameCompressOptions {}
 
-/** Decode one or more consecutive LZ4 frames. */
-export declare function createDecompressStream(): Transform
+/** Encode a single LZ4 frame in 64 KiB blocks. */
+export declare function createCompressStream(options?: CompressStreamOptions): Transform
+
+/** Decode zero or more consecutive LZ4 frames. */
+export declare function createDecompressStream(options?: TransformOptions): Transform

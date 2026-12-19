@@ -1,4 +1,5 @@
 use std::io::{BufRead, Cursor, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lz4_flex::frame::{BlockSize, FrameDecoder, FrameEncoder};
@@ -16,6 +17,9 @@ struct Encoder {
 
 impl Encoder {
   fn update(&mut self, input: &mut &[u8]) -> Result<Vec<u8>> {
+    if input.is_empty() {
+      return Ok(Vec::new());
+    }
     let count = input.len().min(BLOCK_SIZE - self.buffered);
     self.writer.write_all(&input[..count])?;
     *input = &input[count..];
@@ -37,7 +41,6 @@ struct Frame {
 struct Decoder {
   reader: FrameDecoder<Cursor<Vec<u8>>>,
   frame: Option<Frame>,
-  at_frame_end: bool,
 }
 
 // Only expose complete blocks to the blocking Read implementation. A short
@@ -54,15 +57,21 @@ impl Decoder {
     Self {
       reader: FrameDecoder::new(Cursor::new(Vec::new())),
       frame: None,
-      at_frame_end: false,
     }
   }
 
+  fn is_at_frame_boundary(&self) -> bool {
+    self.frame.is_none() && self.reader.get_ref().get_ref().is_empty()
+  }
+
   fn update(&mut self, input: &mut &[u8]) -> Result<Vec<u8>> {
-    self.at_frame_end = false;
+    if input.is_empty() {
+      return Ok(Vec::new());
+    }
     let buf = self.reader.get_mut().get_mut();
-    // The first block includes the frame descriptor. Only inspect the
-    // lengths here. lz4_flex validates the descriptor and all checksums.
+    // The first block includes the frame descriptor. Validate the descriptor
+    // fields we need to frame blocks so malformed headers fail fast instead of
+    // buffering up to 4 MiB; lz4_flex validates the header and data checksums.
     if self.frame.is_none() {
       if !collect_until(buf, input, 7) {
         return Ok(Vec::new());
@@ -71,6 +80,12 @@ impl Decoder {
         return Err(Error::from_reason("Invalid LZ4 frame magic"));
       }
       let flags = buf[4];
+      if flags & 0xc0 != 0x40 {
+        return Err(Error::from_reason("Unsupported LZ4 frame version"));
+      }
+      if flags & 0x02 != 0 || buf[5] & 0x8f != 0 {
+        return Err(Error::from_reason("Invalid LZ4 frame header"));
+      }
       if flags & 1 != 0 {
         return Err(Error::from_reason("LZ4 frame dictionaries are unsupported"));
       }
@@ -109,11 +124,21 @@ impl Decoder {
       return Ok(Vec::new());
     }
 
-    let output = self.reader.fill_buf()?.to_vec();
+    let chunk = self.reader.fill_buf()?;
+    let mut output = chunk.to_vec();
     self.reader.consume(output.len());
+    while (self.reader.get_ref().position() as usize) < self.reader.get_ref().get_ref().len() {
+      let before = self.reader.get_ref().position();
+      let next = self.reader.fill_buf()?;
+      let len = next.len();
+      output.extend_from_slice(next);
+      self.reader.consume(len);
+      if len == 0 && self.reader.get_ref().position() == before {
+        return Err(Error::from_reason("Incomplete LZ4 block decode"));
+      }
+    }
     if end {
       *self = Self::new();
-      self.at_frame_end = true;
     } else {
       frame.header_len = 0;
       self.reader.get_mut().set_position(0);
@@ -128,9 +153,14 @@ enum Codec {
   Decode(Decoder),
 }
 
+struct StreamState {
+  codec: Mutex<Option<Codec>>,
+  closed: AtomicBool,
+}
+
 #[napi]
 pub struct FrameStream {
-  codec: Arc<Mutex<Option<Codec>>>,
+  state: Arc<StreamState>,
 }
 
 #[napi]
@@ -147,21 +177,32 @@ impl FrameStream {
       Codec::Decode(Decoder::new())
     };
     Self {
-      codec: Arc::new(Mutex::new(Some(codec))),
+      state: Arc::new(StreamState {
+        codec: Mutex::new(Some(codec)),
+        closed: AtomicBool::new(false),
+      }),
     }
   }
 
   #[napi(ts_return_type = "Promise<StreamStep>")]
   pub fn update(&self, input: Option<Uint8Array>) -> AsyncTask<StreamTask> {
     AsyncTask::new(StreamTask {
-      codec: Arc::clone(&self.codec),
+      state: Arc::clone(&self.state),
       input,
     })
+  }
+
+  #[napi]
+  pub fn close(&self) {
+    self.state.closed.store(true, Ordering::SeqCst);
+    if let Ok(mut guard) = self.state.codec.try_lock() {
+      guard.take();
+    }
   }
 }
 
 pub struct StreamTask {
-  codec: Arc<Mutex<Option<Codec>>>,
+  state: Arc<StreamState>,
   input: Option<Uint8Array>,
 }
 
@@ -178,19 +219,31 @@ impl Task for StreamTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let mut guard = self
+      .state
       .codec
       .lock()
       .map_err(|_| Error::from_reason("LZ4 stream failed"))?;
     let mut codec = guard
       .take()
       .ok_or_else(|| Error::from_reason("LZ4 stream closed"))?;
+    if self.state.closed.load(Ordering::SeqCst) {
+      return Err(Error::from_reason("LZ4 stream closed"));
+    }
     if let Some(data) = &self.input {
       let mut input: &[u8] = data;
       let output = match &mut codec {
         Codec::Encode(enc) => enc.update(&mut input)?,
         Codec::Decode(dec) => dec.update(&mut input)?,
       };
-      *guard = Some(codec);
+      if !self.state.closed.load(Ordering::SeqCst) {
+        *guard = Some(codec);
+      }
+      drop(guard);
+      if self.state.closed.load(Ordering::SeqCst) {
+        if let Ok(mut guard) = self.state.codec.try_lock() {
+          guard.take();
+        }
+      }
       Ok(((data.len() - input.len()) as u32, output))
     } else {
       match codec {
@@ -199,7 +252,7 @@ impl Task for StreamTask {
           .finish()
           .map(|buf| (0, buf))
           .map_err(|e| Error::from_reason(e.to_string())),
-        Codec::Decode(dec) if dec.at_frame_end => Ok((0, Vec::new())),
+        Codec::Decode(dec) if dec.is_at_frame_boundary() => Ok((0, Vec::new())),
         Codec::Decode(_) => Err(Error::from_reason("Truncated LZ4 frame")),
       }
     }

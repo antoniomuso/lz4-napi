@@ -3,6 +3,7 @@
 export declare class FrameStream {
   constructor(compress: boolean, options?: FrameCompressOptions | undefined | null)
   update(input?: Uint8Array | undefined | null): Promise<StreamStep>
+  close(): void
 }
 
 export declare function compress(
