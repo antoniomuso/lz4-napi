@@ -29,6 +29,11 @@ class FrameTransform extends Transform {
 
   _transform(chunk, encoding, callback) {
     const input = typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk
+    // Object mode lets any value through; without a length it would be dropped.
+    if (!(input instanceof Uint8Array)) {
+      callback(new TypeError('LZ4 streams accept only strings, Buffers and Uint8Arrays'))
+      return
+    }
     this.#process(input).then(() => callback(), callback)
   }
 
@@ -72,10 +77,14 @@ class FrameTransform extends Transform {
   }
 
   _destroy(error, callback) {
-    this.#codec?.close()
-    this.#codec = undefined
-    this.#resume?.()
-    this.#resume = undefined
+    // An already-aborted signal destroys the stream inside super(), before the
+    // private fields exist. The constructor closes the codec in that case.
+    if (#codec in this) {
+      this.#codec?.close()
+      this.#codec = undefined
+      this.#resume?.()
+      this.#resume = undefined
+    }
     callback(error)
   }
 }

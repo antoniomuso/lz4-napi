@@ -142,9 +142,30 @@ test('transforms forward TransformOptions such as highWaterMark and signal', asy
 
   const preAborted = new AbortController()
   preAborted.abort()
-  const abortedStream = createCompressStream({ signal: preAborted.signal })
-  assert.equal(abortedStream.destroyed, true)
-  abortedStream.on('error', () => {})
+  for (const create of [createCompressStream, createDecompressStream]) {
+    const abortedStream = create({ signal: preAborted.signal })
+    assert.equal(abortedStream.destroyed, true)
+    const [abortErr] = await once(abortedStream, 'error')
+    assert.equal(abortErr.name, 'AbortError')
+  }
+})
+
+test('object mode rejects chunks that are not binary or strings', async () => {
+  for (const create of [createCompressStream, createDecompressStream]) {
+    for (const chunk of [new Uint8Array([1, 2, 3]).buffer, 12345, { length: 3 }]) {
+      const stream = create({ writableObjectMode: true })
+      const errored = once(stream, 'error')
+      stream.write(chunk)
+      const [err] = await errored
+      assert.equal(err.name, 'TypeError')
+    }
+  }
+
+  const encoder = createCompressStream({ writableObjectMode: true })
+  const encoded = buffer(encoder)
+  encoder.write(new Uint8Array([104, 105]))
+  encoder.end('!')
+  assert.equal(decompressFrameSync(await encoded).toString(), 'hi!')
 })
 
 test('FrameStream handles zero-byte updates and releases state on close()', async () => {
