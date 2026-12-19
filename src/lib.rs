@@ -3,6 +3,8 @@
 #[macro_use]
 extern crate napi_derive;
 
+mod stream;
+
 use std::io::{Read, Write};
 
 use lz4_flex::block::{compress_prepend_size_with_dict, decompress_size_prepended_with_dict};

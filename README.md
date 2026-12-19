@@ -24,6 +24,7 @@
 - [Usage](#usage)
   - [Compress data](#compress-data)
   - [Uncompress data](#uncompress-data)
+  - [Stream LZ4 frames](#stream-lz4-frames)
 - [API reference](#api-reference)
   - [Promise API](#promise-api)
     - [`compress`](#compress)
@@ -84,6 +85,30 @@ const uncompressedBuffer = await uncompress(compressedBuffer)
 
 // Do something with the uncompressed buffer.
 ```
+
+### Stream LZ4 frames
+
+Use the Node.js transforms with `pipeline` to process files or network data incrementally.
+
+```js
+import { createReadStream, createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
+import { createCompressStream, createDecompressStream } from 'lz4-napi'
+
+await pipeline(
+  createReadStream('input.json'),
+  createCompressStream({ contentChecksum: true }),
+  createWriteStream('input.json.lz4'),
+)
+
+await pipeline(createReadStream('input.json.lz4'), createDecompressStream(), createWriteStream('output.json'))
+```
+
+`createCompressStream(options?)` writes a single standard LZ4 frame. It emits complete 64 KiB blocks as it goes and flushes the final partial block when the input ends. It accepts the same `blockChecksums` and `contentChecksum` options as `compressFrame`.
+
+`createDecompressStream()` accepts one or more consecutive standard LZ4 frames, including linked blocks. It emits each decoded block as soon as it is complete. A missing end marker or a failed checksum rejects the pipeline. Content checksums are verified at the end of each frame, so wait for the pipeline to finish before relying on its output.
+
+Both transforms run codec work on the libuv thread pool and respect backpressure. The decoder accepts blocks up to 4 MiB. Legacy frames, skippable frames and external dictionaries are unsupported. For size-prefixed blocks produced by `compress`, use `uncompress`.
 
 ## API reference
 
@@ -155,6 +180,8 @@ declare function decompressFrameSync(data: Buffer | string | ArrayBuffer | Uint8
 ```
 
 ## Performance
+
+Run `node benchmark/stream.mjs 1024` after a release build to measure a 1 GiB round trip. The benchmark repeats a 64 KiB block, verifies the decoded data, and reports throughput, peak process memory and event loop delay.
 
 ### Hardware
 

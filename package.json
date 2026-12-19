@@ -9,7 +9,7 @@
   },
   "license": "MIT",
   "keywords": ["napi-rs", "NAPI", "N-API", "Rust", "node-addon", "node-addon-api", "lz4", "node"],
-  "files": ["index.d.ts", "index.js"],
+  "files": ["bindings.d.ts", "bindings.js", "index.d.ts", "index.js"],
   "napi": {
     "binaryName": "lz4-napi",
     "packageName": "@antoniomuso/lz4-napi",
@@ -43,15 +43,15 @@
   "scripts": {
     "artifacts": "napi artifacts --output-dir artifacts --npm-dir ./npm",
     "bench": "node benchmark/bench.mjs",
-    "build": "napi build --platform --release",
-    "build:release": "napi build --platform --release",
-    "build:debug": "napi build --platform",
+    "build": "napi build --platform --js bindings.js --dts bindings.d.ts --release",
+    "build:release": "napi build --platform --js bindings.js --dts bindings.d.ts --release",
+    "build:debug": "napi build --platform --js bindings.js --dts bindings.d.ts",
     "format": "run-p format:source format:rs format:toml",
     "format:toml": "taplo format",
     "format:rs": "cargo fmt",
     "format:source": "prettier --config ./package.json --write .",
     "lint": "eslint .",
-    "prepublishOnly": "napi prepublish -t npm && esbuild --minify --outfile=index.js --allow-overwrite index.js",
+    "prepublishOnly": "napi prepublish -t npm && esbuild --minify --outfile=bindings.js --allow-overwrite bindings.js",
     "test": "node --test --test-timeout=120000",
     "version": "napi version && conventional-changelog -p angular -i CHANGELOG.md -s && git add CHANGELOG.md"
   },
