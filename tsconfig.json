@@ -13,5 +13,5 @@
   },
   "include": ["./**/*.js", "./**/*.mjs", "./**/*.ts", "./**/*.tsx"],
   "files": ["index.js"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "target"]
 }
